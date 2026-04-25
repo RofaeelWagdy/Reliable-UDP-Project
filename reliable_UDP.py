@@ -1,6 +1,6 @@
 import socket
 import struct
-import time
+# import time
 import random
 
 class ReliableUDP:
@@ -9,6 +9,7 @@ class ReliableUDP:
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) # Creating the UDP socket with IPv4
         self.host = host
         self.port = port
+        self.is_server = is_server
         self.timeout = 2.0 # Wait 2 seconds before retransmitting
         self.sock.settimeout(self.timeout) # Throw a socket.timeout error
 
@@ -57,7 +58,7 @@ class ReliableUDP:
     def _calculate_checksum(self, data):
         """Checksum Algo with 16-bit (2 bytes)"""
         if len(data) % 2 == 1:
-            data += b'\0' # Add an empty bit to the odd number"
+            data += b'\0' # Add an empty bit to the odd number
         sum = 0
         for i in range(0, len(data), 2): # Loop through every 2 bytes
             w = (data[i] << 8) + (data[i+1])
@@ -208,4 +209,12 @@ class ReliableUDP:
         print("Closing connection...")
         fin_packet = self.create_packet(0, 0, self.FLAG_FIN)
         self.sock.sendto(fin_packet, dest_addr)
-        self.sock.close()
+
+        # Only close the physical socket if this is a client
+        if not self.is_server:
+            self.sock.close()
+
+        # Resetting the sequence number for the next connection
+        if self.is_server:
+            self.seq_num = 0
+            self.expected_seq_num = 0

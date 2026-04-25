@@ -18,7 +18,7 @@ def run_client():
     )
 
     # Send the request
-    print(f"Sending Request:\n{http_request}")
+    print(f"[CLIENT] Sending Request:\n{http_request}")
     client.send_reliable(http_request.encode('utf-8'), server_address)
 
     # Wait for the server's response
@@ -28,7 +28,7 @@ def run_client():
     print(response_bytes.decode('utf-8'))
 
 
-    print("Communication finished.")
+    print("[CLIENT] Communication finished.")
 
 if __name__ == "__main__":
     run_client()
