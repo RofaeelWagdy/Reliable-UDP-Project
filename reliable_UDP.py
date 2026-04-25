@@ -1,21 +1,24 @@
 import socket
 import struct
-# import time
 import random
 
 class ReliableUDP:
-    def __init__(self, host, port, is_server=False): # false for a client object
+    def __init__(self, host, port, is_server=False, timeout=2.0, recv_bufsize=65535): # false for a client object
         # Use python UDP socket
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) # Creating the UDP socket with IPv4
         self.host = host
         self.port = port
         self.is_server = is_server
-        self.timeout = 2.0 # Wait 2 seconds before retransmitting
+        self.recv_bufsize = int(recv_bufsize)
+        self.timeout = float(timeout) # Wait before retransmitting
         self.sock.settimeout(self.timeout) # Throw a socket.timeout error
 
         # is_server is true, then it's a server object and need to be bind it
         if is_server:
             self.sock.bind((self.host, self.port))
+
+            # If port was 0 (client), update to the actual assigned port
+            # self.port = self.sock.getsockname()[1]
 
         self.seq_num = 0 # Sequence numbers option is just 0 or 1 for using Stop & Wait
         self.expected_seq_num = 0 # To check for duplicate packets
@@ -103,7 +106,7 @@ class ReliableUDP:
             try:
                 # Stop and wait for the ACK
                 # The neglected variable is the sender of the ack {receiver}, and we already know who are talking to
-                ack_packet, _ = self.sock.recvfrom(1024) # Receive the ACK up to 1024 bytes
+                ack_packet, _ = self.sock.recvfrom(self.recv_bufsize) # Receive the ACK
                 # The neglected variable is the data of the ACK
                 seq, ack, flags, chksum, _ = self.parse_packet(ack_packet)
 
@@ -128,7 +131,7 @@ class ReliableUDP:
         """Receives data, checks for errors, and sends ACKs"""
         while True:
             try:
-                packet, addr = self.sock.recvfrom(1024) # Receive the packet up to 1024 bytes and store the sender's IP
+                packet, addr = self.sock.recvfrom(self.recv_bufsize) # Receive packet and store sender IP
                 seq, ack, flags, chksum, data = self.parse_packet(packet)
 
                 # Check the checksum when receiving and if it is not correct, the packet is dropped
@@ -160,7 +163,7 @@ class ReliableUDP:
 
             try:
                 # Wait for SYNACK
-                response, _ = self.sock.recvfrom(1024)
+                response, _ = self.sock.recvfrom(self.recv_bufsize)
                 seq, ack, flags, chksum, _ = self.parse_packet(response)
 
                 # Verify checksum and check if it has both SYN and ACK flags
@@ -182,7 +185,7 @@ class ReliableUDP:
         while True:
             try:
                 # Wait for SYN
-                packet, client_addr = self.sock.recvfrom(1024)
+                packet, client_addr = self.sock.recvfrom(self.recv_bufsize)
                 seq, ack, flags, chksum, _ = self.parse_packet(packet)
 
                 # If the packet is valid and has only the SYN flag
@@ -197,6 +200,7 @@ class ReliableUDP:
                     # Wait for the Client's ACK
                     ack_packet, _ = self.sock.recvfrom(1024)
                     _, _, ack_flags, _, _ = self.parse_packet(ack_packet)
+                    ack_packet, _ = self.sock.recvfrom(self.recv_bufsize)
 
                     if ack_flags == self.FLAG_ACK:
                         print("[SERVER] Connection established.")
