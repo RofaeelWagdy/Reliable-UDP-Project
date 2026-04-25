@@ -198,11 +198,11 @@ class ReliableUDP:
                     self.sock.sendto(synack_packet, client_addr)
 
                     # Wait for the Client's ACK
-                    ack_packet, _ = self.sock.recvfrom(1024)
-                    _, _, ack_flags, _, _ = self.parse_packet(ack_packet)
                     ack_packet, _ = self.sock.recvfrom(self.recv_bufsize)
+                    a_seq, a_ack, ack_flags, a_chksum, _ = self.parse_packet(ack_packet)
+                    verify_ack_header = struct.pack('!IIHH', a_seq, a_ack, ack_flags, 0)
 
-                    if ack_flags == self.FLAG_ACK:
+                    if self._calculate_checksum(verify_ack_header) == a_chksum and ack_flags == self.FLAG_ACK:
                         print("[SERVER] Connection established.")
                         return client_addr
 
