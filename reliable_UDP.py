@@ -148,11 +148,11 @@ class ReliableUDP:
             except socket.timeout:
                 continue
 
-    # --- 4. HANDSHAKE METHODS (To be implemented by you) ---
+    # HANDSHAKE METHODS
     def connect(self, dest_addr):
-        print("[CLIENT] Starting 3-way handshake...")
+        print("[CLIENT] Starting the 3-way handshake...")
         # Send SYN
-        syn_packet = self.create_packet(0, 0, self.FLAG_SYN)
+        syn_packet = self.create_packet(0, 0, self.FLAG_SYN) # Mark this packet as a connection request
 
         while True:
             self.sock.sendto(syn_packet, dest_addr)
@@ -168,7 +168,7 @@ class ReliableUDP:
                     print("[CLIENT] Received SYNACK. Sending final ACK...")
 
                     # Send ACK
-                    ack_packet = self.create_packet(0, seq, self.FLAG_ACK)
+                    ack_packet = self.create_packet(0, seq, self.FLAG_ACK) # 0 As a dummy placeholder
                     self.sock.sendto(ack_packet, dest_addr)
                     print("[CLIENT] Connection established.")
                     break # Escape the loop, handshake successful!
