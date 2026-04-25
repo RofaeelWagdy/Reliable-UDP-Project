@@ -1,6 +1,4 @@
 import os
-from time import process_time_ns
-
 from reliable_UDP import ReliableUDP
 
 def run_server():
