@@ -140,6 +140,19 @@ class ReliableUDP:
                     print("[RECEIVER] Corrupted packet received. Dropping silently.")
                     continue
 
+                # Handle connection teardown (FIN): acknowledge then return an empty payload.
+                # (Returning b"" keeps backwards compatibility with the existing recv_reliable() signature.)
+                if flags & self.FLAG_FIN:
+                    ack_packet = self.create_packet(0, seq, self.FLAG_ACK)
+                    self.sock.sendto(ack_packet, addr)
+
+                    # Resetting the sequence number for the next connection
+                    if self.is_server:
+                        self.seq_num = 0
+                        self.expected_seq_num = 0
+
+                    return b"", addr
+
                 # Send ACK back
                 ack_packet = self.create_packet(0, seq, self.FLAG_ACK)
                 self.sock.sendto(ack_packet, addr)
@@ -190,7 +203,19 @@ class ReliableUDP:
 
                 # If the packet is valid and has only the SYN flag
                 verify_header = struct.pack('!IIHH', seq, ack, flags, 0)
-                if self._calculate_checksum(verify_header) == chksum and flags == self.FLAG_SYN:
+                if self._calculate_checksum(verify_header) != chksum:
+                    continue
+
+                # If a FIN arrives while we're waiting for a new SYN (e.g., client is closing), ACK it.
+                if flags & self.FLAG_FIN:
+                    fin_ack = self.create_packet(0, seq, self.FLAG_ACK)
+                    self.sock.sendto(fin_ack, client_addr)
+                    # Reset state and keep waiting for a real connection attempt.
+                    self.seq_num = 0
+                    self.expected_seq_num = 0
+                    continue
+
+                if flags == self.FLAG_SYN:
                     print(f"[SERVER] Received SYN from {client_addr}. Sending SYNACK...")
 
                     # Send SYNACK
@@ -209,10 +234,51 @@ class ReliableUDP:
             except socket.timeout:
                 continue
 
-    def close(self,dest_addr):
+    def close(self, dest_addr, wait_for_ack=None):
+        """Connection teardown using FIN.
+
+        - Server default: fire-and-forget FIN (does not block), to avoid stalling the server loop.
+        - Client default: reliable FIN (retransmit until ACK), then close the UDP socket.
+        """
+        if wait_for_ack is None:
+            wait_for_ack = (not self.is_server)
+
         print("Closing connection...")
-        fin_packet = self.create_packet(0, 0, self.FLAG_FIN)
-        self.sock.sendto(fin_packet, dest_addr)
+
+        fin_packet = self.create_packet(self.seq_num, 0, self.FLAG_FIN)
+
+        if wait_for_ack:
+            while True:
+                # Optional simulations
+                packet_to_send = fin_packet
+                if random.random() < self.simulate_corruption_rate:
+                    packet_to_send = self.simulate_false_checksum(packet_to_send)
+                    print("[SIMULATION] Corrupting FIN intentionally.")
+
+                if random.random() < self.simulate_loss_rate:
+                    print("[SIMULATION] Dropping FIN intentionally.")
+                else:
+                    self.sock.sendto(packet_to_send, dest_addr)
+
+                try:
+                    ack_packet, _ = self.sock.recvfrom(self.recv_bufsize)
+                    a_seq, a_ack, a_flags, a_chksum, a_data = self.parse_packet(ack_packet)
+
+                    verify_header = struct.pack('!IIHH', a_seq, a_ack, a_flags, 0)
+                    if self._calculate_checksum(verify_header + a_data) != a_chksum:
+                        continue
+
+                    if (a_flags & self.FLAG_ACK) and a_ack == self.seq_num:
+                        self.seq_num = 1 - self.seq_num
+                        break
+
+                except socket.timeout:
+                    # Retransmit until ACK
+                    continue
+
+        else:
+            # Backwards-compatible behavior: just send FIN once.
+            self.sock.sendto(fin_packet, dest_addr)
 
         # Only close the physical socket if this is a client
         if not self.is_server:
